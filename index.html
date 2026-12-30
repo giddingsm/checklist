@@ -27,69 +27,119 @@
     <header class="app-header">
       <div class="header-row">
         <div class="header-title-group">
-          <h1 class="app-title">Checklist</h1>
+          <h1 class="app-title" id="app-title">Checklist</h1>
           <p class="app-date" id="current-date"></p>
         </div>
         <div class="progress-badge" id="progress-badge" aria-live="polite" hidden>
           <span id="progress-count">0 / 0</span>
         </div>
       </div>
+
+      <nav class="tab-switcher" role="tablist" aria-label="Views">
+        <button
+          type="button"
+          class="tab-btn is-active"
+          id="tab-checklist"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panel-checklist"
+          data-tab="checklist"
+        >
+          <span>Checklist</span>
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          id="tab-notes"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-notes"
+          data-tab="notes"
+          tabindex="-1"
+        >
+          <span>Notes</span>
+        </button>
+      </nav>
+
       <div class="progress-track" id="progress-track" aria-hidden="true">
         <div class="progress-fill" id="progress-fill"></div>
       </div>
     </header>
 
     <main class="app-main" id="app-main">
-      <!-- Active items -->
-      <section class="task-section" id="active-section" aria-label="Active tasks">
-        <ul class="task-list" id="active-list"></ul>
-      </section>
+      <!-- Checklist View -->
+      <div class="tab-panel" id="panel-checklist" role="tabpanel" aria-labelledby="tab-checklist">
+        <!-- Active items -->
+        <section class="task-section" id="active-section" aria-label="Active tasks">
+          <ul class="task-list" id="active-list"></ul>
+        </section>
 
-      <!-- Empty / all-done states -->
-      <section class="empty-state" id="empty-state" aria-live="polite">
-        <div class="empty-icon" id="empty-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="4" width="16" height="16" rx="4"></rect>
-            <path d="M9 12.2l2.1 2.1L15.5 9.8"></path>
-          </svg>
-        </div>
-        <p class="empty-title" id="empty-title">Nothing on your list yet</p>
-        <p class="empty-subtitle" id="empty-subtitle">Add a task below to get started.</p>
-      </section>
-
-      <!-- Collapsible Completed section -->
-      <section class="completed-section" id="completed-section" aria-label="Completed tasks" hidden>
-        <div class="completed-header">
-          <button
-            type="button"
-            class="completed-toggle"
-            id="completed-toggle"
-            aria-expanded="true"
-            aria-controls="completed-panel"
-          >
-            <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M6 9l6 6 6-6"></path>
+        <!-- Empty / all-done states -->
+        <section class="empty-state" id="empty-state" aria-live="polite">
+          <div class="empty-icon" id="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="4" width="16" height="16" rx="4"></rect>
+              <path d="M9 12.2l2.1 2.1L15.5 9.8"></path>
             </svg>
-            <span class="completed-label">Completed</span>
-            <span class="completed-count" id="completed-count">0</span>
-          </button>
-
-          <button
-            type="button"
-            class="clear-completed-btn"
-            id="clear-completed-btn"
-            aria-label="Clear all completed tasks"
-          >
-            Clear completed
-          </button>
-        </div>
-
-        <div class="completed-panel" id="completed-panel">
-          <div class="completed-panel-inner">
-            <ul class="task-list completed-list" id="completed-list"></ul>
           </div>
-        </div>
-      </section>
+          <p class="empty-title" id="empty-title">Nothing on your list yet</p>
+          <p class="empty-subtitle" id="empty-subtitle">Add a task below to get started.</p>
+        </section>
+
+        <!-- Collapsible Completed section -->
+        <section class="completed-section" id="completed-section" aria-label="Completed tasks" hidden>
+          <div class="completed-header">
+            <button
+              type="button"
+              class="completed-toggle"
+              id="completed-toggle"
+              aria-expanded="true"
+              aria-controls="completed-panel"
+            >
+              <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 9l6 6 6-6"></path>
+              </svg>
+              <span class="completed-label">Completed</span>
+              <span class="completed-count" id="completed-count">0</span>
+            </button>
+
+            <button
+              type="button"
+              class="clear-completed-btn"
+              id="clear-completed-btn"
+              aria-label="Clear all completed tasks"
+            >
+              Clear completed
+            </button>
+          </div>
+
+          <div class="completed-panel" id="completed-panel">
+            <div class="completed-panel-inner">
+              <ul class="task-list completed-list" id="completed-list"></ul>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Notes View -->
+      <div class="tab-panel" id="panel-notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
+        <section class="notes-section" id="notes-section" aria-label="Notes">
+          <ul class="notes-list" id="notes-list"></ul>
+        </section>
+
+        <section class="empty-state" id="notes-empty-state" aria-live="polite">
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path>
+              <path d="M14 3v5h5"></path>
+              <path d="M9 13h6"></path>
+              <path d="M9 17h4"></path>
+            </svg>
+          </div>
+          <p class="empty-title">No notes yet</p>
+          <p class="empty-subtitle">Tap Add Note below to write something down.</p>
+        </section>
+      </div>
     </main>
 
     <!-- Floating Undo Toast -->
@@ -124,6 +174,20 @@
           <span class="add-btn-label">Add</span>
         </button>
       </form>
+
+      <div class="notes-dock" id="notes-dock" hidden>
+        <button
+          type="button"
+          class="add-btn add-note-btn"
+          id="add-note-btn"
+          aria-label="Add note"
+        >
+          <svg class="add-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+          <span class="add-btn-label">Add Note</span>
+        </button>
+      </div>
     </footer>
   </div>
 

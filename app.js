@@ -2,6 +2,7 @@
   "use strict";
 
   const STORAGE_KEY = "checklist.tasks.v1";
+  const NOTES_STORAGE_KEY = "app_notes";
   const PREFS_KEY = "checklist.prefs.v1";
   const COMPLETE_DELAY_MS = 320;
   const UNCOMPLETE_DELAY_MS = 200;
@@ -13,10 +14,17 @@
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // DOM references
+  const appTitleEl = document.getElementById("app-title");
   const currentDateEl = document.getElementById("current-date");
   const progressBadgeEl = document.getElementById("progress-badge");
   const progressCountEl = document.getElementById("progress-count");
+  const progressTrackEl = document.getElementById("progress-track");
   const progressFillEl = document.getElementById("progress-fill");
+
+  const tabChecklistEl = document.getElementById("tab-checklist");
+  const tabNotesEl = document.getElementById("tab-notes");
+  const panelChecklistEl = document.getElementById("panel-checklist");
+  const panelNotesEl = document.getElementById("panel-notes");
 
   const activeSectionEl = document.getElementById("active-section");
   const activeListEl = document.getElementById("active-list");
@@ -32,9 +40,15 @@
   const completedListEl = document.getElementById("completed-list");
   const clearCompletedBtn = document.getElementById("clear-completed-btn");
 
+  const notesSectionEl = document.getElementById("notes-section");
+  const notesListEl = document.getElementById("notes-list");
+  const notesEmptyStateEl = document.getElementById("notes-empty-state");
+
   const addFormEl = document.getElementById("add-form");
   const taskInputEl = document.getElementById("task-input");
   const addBtnEl = document.getElementById("add-btn");
+  const notesDockEl = document.getElementById("notes-dock");
+  const addNoteBtn = document.getElementById("add-note-btn");
 
   const undoToastEl = document.getElementById("undo-toast");
   const toastMessageEl = document.getElementById("toast-message");
@@ -42,11 +56,13 @@
 
   // App state
   let tasks = loadTasks();
+  let notes = loadNotes();
   let prefs = loadPrefs();
   let pendingToggles = new Map(); // id -> { timerId, nextCompleted }
-  let undoState = null; // { type: 'delete' | 'clear', items: Array<{ task, index }> }
+  let undoState = null; // { type: 'delete' | 'clear' | 'delete-note', items: Array<...> }
   let toastTimer = null;
   let enteringIds = new Set();
+  let enteringNoteIds = new Set();
 
   // Storage helpers
   function loadTasks() {
@@ -77,19 +93,48 @@
     }
   }
 
+  function loadNotes() {
+    try {
+      const raw = localStorage.getItem(NOTES_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((item) => item && typeof item.id === "string")
+        .map((item) => ({
+          id: item.id,
+          title: typeof item.title === "string" ? item.title : "",
+          body: typeof item.body === "string" ? item.body : "",
+          createdAt: typeof item.createdAt === "number" ? item.createdAt : Date.now(),
+          updatedAt: typeof item.updatedAt === "number" ? item.updatedAt : Date.now(),
+        }));
+    } catch {
+      return [];
+    }
+  }
+
+  function saveNotes() {
+    try {
+      localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
+    } catch {
+      // Silently ignore quota or privacy-mode storage errors
+    }
+  }
+
   function loadPrefs() {
     try {
       const raw = localStorage.getItem(PREFS_KEY);
-      if (!raw) return { completedExpanded: true };
+      if (!raw) return { completedExpanded: true, activeTab: "checklist" };
       const parsed = JSON.parse(raw);
       return {
         completedExpanded:
           typeof parsed.completedExpanded === "boolean"
             ? parsed.completedExpanded
             : true,
+        activeTab: parsed.activeTab === "notes" ? "notes" : "checklist",
       };
     } catch {
-      return { completedExpanded: true };
+      return { completedExpanded: true, activeTab: "checklist" };
     }
   }
 
@@ -242,18 +287,7 @@
     deleteBtn.type = "button";
     deleteBtn.className = "delete-btn";
     deleteBtn.setAttribute("aria-label", `Delete "${task.text}"`);
-    deleteBtn.appendChild(
-      createSvg(
-        "0 0 24 24",
-        [
-          { d: "M4 7h16", "stroke-width": "1.8" },
-          { d: "M10 11v6", "stroke-width": "1.8" },
-          { d: "M14 11v6", "stroke-width": "1.8" },
-          { d: "M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12", "stroke-width": "1.8" },
-          { d: "M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7", "stroke-width": "1.8" },
-        ]
-      )
-    );
+    deleteBtn.appendChild(createTrashIcon());
     deleteBtn.addEventListener("click", () => handleDeleteTask(task.id, li));
 
     li.appendChild(toggleBtn);
@@ -261,17 +295,120 @@
     return li;
   }
 
-  // Render entire list, header progress, empty states, and Completed panel
-  function render() {
-    const activeTasks = tasks.filter((t) => !t.completed);
-    const completedTasks = tasks
-      .filter((t) => t.completed)
-      .sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
+  function createTrashIcon() {
+    return createSvg(
+      "0 0 24 24",
+      [
+        { d: "M4 7h16", "stroke-width": "1.8" },
+        { d: "M10 11v6", "stroke-width": "1.8" },
+        { d: "M14 11v6", "stroke-width": "1.8" },
+        { d: "M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12", "stroke-width": "1.8" },
+        { d: "M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7", "stroke-width": "1.8" },
+      ]
+    );
+  }
+
+  function formatNoteTimestamp(timestamp) {
+    const diffMs = Date.now() - timestamp;
+    if (diffMs < 60_000) return "Saved just now";
+    const date = new Date(timestamp);
+    const sameDay = date.toDateString() === new Date().toDateString();
+    if (sameDay) {
+      return `Edited ${date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+    }
+    return `Edited ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  }
+
+  function autoResizeTextarea(textarea) {
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.max(88, textarea.scrollHeight)}px`;
+  }
+
+  function buildNoteElement(note) {
+    const li = document.createElement("li");
+    li.className = "note-card";
+    li.dataset.noteId = note.id;
+    if (enteringNoteIds.has(note.id)) li.classList.add("is-entering");
+
+    const header = document.createElement("div");
+    header.className = "note-card-header";
+
+    const titleInput = document.createElement("input");
+    titleInput.type = "text";
+    titleInput.className = "note-title-input";
+    titleInput.placeholder = "Title";
+    titleInput.maxLength = 120;
+    titleInput.value = note.title;
+    titleInput.setAttribute("aria-label", "Note title");
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "delete-btn";
+    deleteBtn.setAttribute(
+      "aria-label",
+      note.title.trim() ? `Delete note "${note.title.trim()}"` : "Delete note"
+    );
+    deleteBtn.appendChild(createTrashIcon());
+    deleteBtn.addEventListener("click", () => handleDeleteNote(note.id, li));
+
+    header.appendChild(titleInput);
+    header.appendChild(deleteBtn);
+
+    const bodyInput = document.createElement("textarea");
+    bodyInput.className = "note-body-input";
+    bodyInput.placeholder = "Write a note...";
+    bodyInput.rows = 3;
+    bodyInput.value = note.body;
+    bodyInput.setAttribute("aria-label", "Note content");
+
+    const metaEl = document.createElement("div");
+    metaEl.className = "note-meta";
+    metaEl.textContent = formatNoteTimestamp(note.updatedAt);
+
+    const persistEdit = () => {
+      const current = notes.find((n) => n.id === note.id);
+      if (!current) return;
+      current.title = titleInput.value;
+      current.body = bodyInput.value;
+      current.updatedAt = Date.now();
+      saveNotes();
+      metaEl.textContent = formatNoteTimestamp(current.updatedAt);
+      deleteBtn.setAttribute(
+        "aria-label",
+        current.title.trim() ? `Delete note "${current.title.trim()}"` : "Delete note"
+      );
+    };
+
+    titleInput.addEventListener("input", persistEdit);
+    bodyInput.addEventListener("input", () => {
+      autoResizeTextarea(bodyInput);
+      persistEdit();
+    });
+
+    li.appendChild(header);
+    li.appendChild(bodyInput);
+    li.appendChild(metaEl);
+    return li;
+  }
+
+  function updateHeaderStatus() {
+    const isNotesTab = prefs.activeTab === "notes";
+    appTitleEl.textContent = isNotesTab ? "Notes" : "Checklist";
+    progressTrackEl.hidden = isNotesTab;
+
+    if (isNotesTab) {
+      progressBadgeEl.classList.remove("is-all-done");
+      if (notes.length === 0) {
+        progressBadgeEl.hidden = true;
+      } else {
+        progressBadgeEl.hidden = false;
+        progressCountEl.textContent = notes.length === 1 ? "1 note" : `${notes.length} notes`;
+      }
+      return;
+    }
 
     const totalCount = tasks.length;
-    const completedCount = completedTasks.length;
-
-    // Progress header & bar
+    const completedCount = tasks.filter((t) => t.completed).length;
     if (totalCount === 0) {
       progressBadgeEl.hidden = true;
       progressFillEl.style.width = "0%";
@@ -283,6 +420,58 @@
       progressFillEl.style.width = `${percent}%`;
       progressBadgeEl.classList.toggle("is-all-done", completedCount === totalCount);
     }
+  }
+
+  function renderNotes() {
+    notesListEl.textContent = "";
+    for (const note of notes) {
+      notesListEl.appendChild(buildNoteElement(note));
+    }
+    const isEmpty = notes.length === 0;
+    notesSectionEl.hidden = isEmpty;
+    notesEmptyStateEl.hidden = !isEmpty;
+
+    // Resize textareas after attaching to DOM (only meaningful while panel is visible)
+    if (prefs.activeTab === "notes") {
+      notesListEl.querySelectorAll(".note-body-input").forEach(autoResizeTextarea);
+    }
+
+    enteringNoteIds.clear();
+  }
+
+  function applyActiveTab() {
+    const isNotesTab = prefs.activeTab === "notes";
+
+    tabChecklistEl.classList.toggle("is-active", !isNotesTab);
+    tabChecklistEl.setAttribute("aria-selected", String(!isNotesTab));
+    tabChecklistEl.tabIndex = isNotesTab ? -1 : 0;
+
+    tabNotesEl.classList.toggle("is-active", isNotesTab);
+    tabNotesEl.setAttribute("aria-selected", String(isNotesTab));
+    tabNotesEl.tabIndex = isNotesTab ? 0 : -1;
+
+    panelChecklistEl.hidden = isNotesTab;
+    panelNotesEl.hidden = !isNotesTab;
+
+    addFormEl.hidden = isNotesTab;
+    notesDockEl.hidden = !isNotesTab;
+
+    updateHeaderStatus();
+
+    if (isNotesTab) {
+      notesListEl.querySelectorAll(".note-body-input").forEach(autoResizeTextarea);
+    }
+  }
+
+  // Render checklist, header status, empty states, and Completed panel
+  function render() {
+    const activeTasks = tasks.filter((t) => !t.completed);
+    const completedTasks = tasks
+      .filter((t) => t.completed)
+      .sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
+
+    const totalCount = tasks.length;
+    const completedCount = completedTasks.length;
 
     // Active list
     activeListEl.textContent = "";
@@ -315,6 +504,8 @@
     } else {
       emptyStateEl.hidden = true;
     }
+
+    updateHeaderStatus();
 
     // Clear one-shot entering flags after rendering
     enteringIds.clear();
@@ -456,8 +647,94 @@
     showToast(label, { type: "clear", items: cleared });
   }
 
+  function handleSwitchTab(tabName) {
+    const nextTab = tabName === "notes" ? "notes" : "checklist";
+    if (prefs.activeTab === nextTab) return;
+    flushPendingToggles();
+    prefs.activeTab = nextTab;
+    savePrefs();
+    applyActiveTab();
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+
+  function handleTabKeydown(event) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const targetTab = event.currentTarget === tabChecklistEl ? "notes" : "checklist";
+    handleSwitchTab(targetTab);
+    (targetTab === "notes" ? tabNotesEl : tabChecklistEl).focus();
+  }
+
+  function handleAddNote() {
+    const now = Date.now();
+    const newNote = {
+      id: createId(),
+      title: "",
+      body: "",
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    notes.unshift(newNote);
+    enteringNoteIds.add(newNote.id);
+    saveNotes();
+    renderNotes();
+    updateHeaderStatus();
+
+    const newCard = notesListEl.querySelector(`[data-note-id="${CSS.escape(newNote.id)}"]`);
+    if (newCard) {
+      newCard.scrollIntoView({
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+        block: "nearest",
+      });
+      const bodyEl = newCard.querySelector(".note-body-input");
+      if (bodyEl) bodyEl.focus({ preventScroll: true });
+    }
+  }
+
+  function handleDeleteNote(id, cardEl) {
+    const index = notes.findIndex((n) => n.id === id);
+    if (index === -1) return;
+
+    const finalizeDelete = () => {
+      const currentIndex = notes.findIndex((n) => n.id === id);
+      if (currentIndex === -1) return;
+      const [removed] = notes.splice(currentIndex, 1);
+      saveNotes();
+      renderNotes();
+      updateHeaderStatus();
+      showToast("Note deleted", {
+        type: "delete-note",
+        items: [{ note: removed, index: currentIndex }],
+      });
+    };
+
+    if (prefersReducedMotion()) {
+      finalizeDelete();
+    } else {
+      cardEl.classList.add("is-deleting");
+      setTimeout(finalizeDelete, DELETE_DELAY_MS);
+    }
+  }
+
   function handleUndo() {
     if (!undoState) return;
+    if (undoState.type === "delete-note") {
+      const itemsToRestore = [...undoState.items].sort((a, b) => a.index - b.index);
+      for (const { note, index } of itemsToRestore) {
+        if (!notes.some((n) => n.id === note.id)) {
+          const targetIndex = Math.min(Math.max(0, index), notes.length);
+          notes.splice(targetIndex, 0, note);
+          enteringNoteIds.add(note.id);
+        }
+      }
+      saveNotes();
+      hideToast();
+      renderNotes();
+      updateHeaderStatus();
+      return;
+    }
+
     const itemsToRestore = [...undoState.items].sort((a, b) => a.index - b.index);
     for (const { task, index } of itemsToRestore) {
       if (!tasks.some((t) => t.id === task.id)) {
@@ -472,8 +749,14 @@
   }
 
   // Event listeners
+  tabChecklistEl.addEventListener("click", () => handleSwitchTab("checklist"));
+  tabNotesEl.addEventListener("click", () => handleSwitchTab("notes"));
+  tabChecklistEl.addEventListener("keydown", handleTabKeydown);
+  tabNotesEl.addEventListener("keydown", handleTabKeydown);
+
   addFormEl.addEventListener("submit", handleAddTask);
   taskInputEl.addEventListener("input", updateAddButtonState);
+  addNoteBtn.addEventListener("click", handleAddNote);
   completedToggleEl.addEventListener("click", handleToggleCompletedSection);
   clearCompletedBtn.addEventListener("click", handleClearCompleted);
   toastUndoBtn.addEventListener("click", handleUndo);
@@ -501,4 +784,6 @@
   renderDate();
   updateAddButtonState();
   render();
+  renderNotes();
+  applyActiveTab();
 })();
